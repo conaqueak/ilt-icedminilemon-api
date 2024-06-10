@@ -59,3 +59,26 @@ const limiter = rateLimit({
 });
 // 创建中间件限制请求频率
 app.use(limiter);
+
+// 路由
+import generalRouter from './routes/general.js';
+
+app.use('/api/gen', generalRouter);
+
+app.post('/', (req, res) => {
+	res.send('This is default content from IML backend.');
+});
+
+app.get('/', (req, res) => {
+	res.send('This is default content from IML backend.');
+});
+
+// 异常捕获与处理
+process.on('uncaughtException', (error) => {
+	console.error('未捕获的异常:', error);
+	// process.exit(1); // 根据需求决定是否退出进程
+});
+
+process.on('unhandledRejection', (reason, promise) => {
+	console.error('未处理的拒绝:', reason);
+});
