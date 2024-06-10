@@ -34,3 +34,28 @@ const createServer = () => {
 }
 
 const server = createServer();
+
+// 定义中间件
+app.use(helmet());
+app.use(cors()); // 开放跨域资源访问
+app.use(express.json({ limit: '2mb' })); // 限制请求大小为2MB
+app.use(express.urlencoded({ extended: false })); // 开放urlencoded类型数据接收
+app.use(express.json()); // 开放JSON类型数据接收
+
+// 移除响应标头信息
+app.use((req, res, next) => {
+	res.removeHeader('X-Powered-By');
+	res.removeHeader('X-Ratelimit-Limit');
+	res.removeHeader('X-Ratelimit-Remaining');
+	res.removeHeader('X-Ratelimit-Reset');
+	next();
+});
+
+// 创建一个限制请求频率的实例
+const limiter = rateLimit({
+	windowMs: 60 * 60 * 1000, // 一小时内
+	max: 10000, // 最多允许发出10000个请求
+	message: "IML Warning: Too Many Requests"
+});
+// 创建中间件限制请求频率
+app.use(limiter);
