@@ -61,8 +61,10 @@ const limiter = rateLimit({
 app.use(limiter);
 
 // 路由
+import authenticationRouter from './routes/authentication.js';
 import generalRouter from './routes/general.js';
 
+app.use('/api/auth', authenticationRouter);
 app.use('/api/gen', generalRouter);
 
 app.post('/', (req, res) => {
