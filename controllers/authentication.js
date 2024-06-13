@@ -372,3 +372,109 @@ export async function login(req, res) {
 		return res.status(500).json({ status: 'ERROR', message: '服务端发生错误，请联系开发者检查问题' });
 	}
 };
+
+// 重置
+export async function reset(req, res) {
+	try {
+		// 从请求体的 body 属性中获取请求携带的数据
+		let data = req.body;
+		// 对数据进行解密
+		data = encryption.decrypt(data.encryptedData, data.encryptedSymKey);
+		// 将数据从字符串形式还原为对象形式
+		data = JSON.parse(data);
+		// 设定验证码用途
+		const verificationCodeUsage = 'reset';
+
+		if (
+			// 检查是否存在空数据
+			!data.email ||
+			!data.password ||
+			!data.verificationCode ||
+			// 检查电子邮箱是否符合规定
+			data.email.length === 0 ||
+			data.email.length > 50 ||
+			!/^((?!.*\.\.)[^.][a-zA-Z0-9._%+-]+[^.])@[^.]+(\.[^.]+)+$/.test(data.email) ||
+			// 检查密码是否符合规定
+			data.password.length < 5 ||
+			data.password.length > 50 ||
+			!/^[0-9a-zA-Z\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E]*$/.test(data.password)
+		) return res.status(403).json({ status: 'FAIL', message: '您似乎使用了违规的方式进行重置，请勿直接调用接口，并按照页面指引进行操作' });
+
+		// 对电子邮箱执行小写字母转换
+		data.email = data.email.toLowerCase();
+
+		// 查询该电子邮箱是否存在
+		let query = 'SELECT * FROM icedminilemon_user.user WHERE email = ?';
+		let [result] = await database.query(query, data.email);
+
+		if (
+			result.length == 0
+		) return res.status(403).json({ status: 'FAIL', message: '您提供的电子邮箱未与任何账号绑定' });
+
+		if (result[0].froze) {
+			return res.status(403).json({ status: 'FAIL', message: '此账号已被冻结' });
+		}
+
+		if (result[0].ban) {
+			return res.status(403).json({ status: 'FAIL', message: '此账号已被封禁' });
+		}
+
+		// 查询电子邮箱验证码
+		query = 'SELECT code, chance, expire_timestamp FROM icedminilemon_user.email_verification WHERE email = ? AND \`usage\` = ?';
+		[result] = await database.query(query, [data.email, verificationCodeUsage]);
+
+		// 检查电子邮箱验证码是否存在
+		if (result.length == 0) {
+			return res.status(403).json({ status: 'REJECT-VER_CODE_NOT_FOUND', message: '您需要先申请获取电子邮箱验证码，然后再从您收到的电子邮件中取得电子邮箱验证码' });
+		}
+
+		// 检查电子邮箱验证码是否过期
+		if (new Date(result[0].expire_timestamp) < new Date()) {
+			query = `DELETE FROM icedminilemon_user.email_verification WHERE email = ? AND \`usage\` = ?`;
+			await database.query(query, [data.email, verificationCodeUsage]);
+
+			return res.status(403).json({ status: 'REJECT-VER_CODE_EXPIRED', message: '您先前申请的电子邮箱验证码已经过期，请申请新的电子邮箱验证码进行验证' });
+		}
+
+		// 检查电子邮箱验证码是否匹配
+		if (result[0].code != data.verificationCode) {
+			// 更新电子邮箱验证码剩余尝试机会次数
+			if (result[0].chance > 1) {
+				query = `UPDATE icedminilemon_user.email_verification SET chance = ${result[0].chance - 1} WHERE email = ? AND \`usage\` = ?`;
+				await database.query(query, [data.email, verificationCodeUsage]);
+
+				return res.status(403).json({ status: 'REJECT-VER_CODE_NOT_MATCH', message: `您提供的电子邮箱验证码不正确，请您再次确认后重试，您还剩余${result[0].chance - 1}次尝试机会` });
+			} else {
+				query = `DELETE FROM icedminilemon_user.email_verification WHERE email = ? AND \`usage\` = ?`;
+				await database.query(query, [data.email, verificationCodeUsage]);
+
+				return res.status(403).json({ status: 'REJECT-VER_CODE_NO_CHANCE', message: '由于尝试次数过多，当前电子邮箱验证码已失效，请申请新的电子邮箱验证码进行验证' });
+			}
+		}
+
+		// 电子邮箱验证码检查通过，删除验证码
+		query = `DELETE FROM icedminilemon_user.email_verification WHERE email = ? AND \`usage\` = ?`;
+		await database.query(query, [data.email, verificationCodeUsage]);
+
+		// 所有信息均通过检查，开始重置密码
+
+		// 使用 bcrypt 算法对密码进行哈希加盐处理
+		bcrypt.hash(data.password, 10, async function (error, hash) {
+			if (error) {
+				console.log(error);
+			} else {
+				// 将重置后的数据写入数据库
+				query = `UPDATE icedminilemon_user.user SET password = ? WHERE email = ?`;
+				[result] = await database.query(query, [hash, data.email]);
+
+				// 对返回的数据进行加密
+				const encryptedData = encryption.encrypt(JSON.stringify({ status: 'SUCCESS' }));
+
+				return res.status(200).json(encryptedData);
+			}
+		});
+	} catch (error) {
+		console.log(error.message);
+		return res.status(500).json({ status: 'ERROR', message: '服务端发生错误，请联系开发者检查问题' });
+	}
+};
