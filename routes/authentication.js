@@ -8,5 +8,6 @@ router.post('/login', controller.login);
 router.post('/reset', controller.reset);
 
 router.post('/create-register-ver-code', controller.createRegisterVerificationCode);
+router.post('/create-login-ver-code', controller.createLoginVerificationCode);
 
 export default router;

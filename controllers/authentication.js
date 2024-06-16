@@ -608,3 +608,165 @@ export async function createRegisterVerificationCode(req, res) {
 		return res.status(500).json({ status: 'ERROR', message: '服务端发生错误，请联系开发者检查问题' });
 	}
 }
+
+// 申请获取电子邮箱验证码（登录账号）
+export async function createLoginVerificationCode(req, res) {
+	try {
+		// 从请求体的 body 属性中获取请求携带的数据
+		let data = req.body;
+		// 对数据进行解密
+		data = encryption.decrypt(data.encryptedData, data.encryptedSymKey);
+		// 将数据从字符串形式还原为对象形式
+		data = JSON.parse(data);
+		// 设定验证码用途
+		const verificationCodeUsage = 'login';
+
+		if (
+			// 检查是否存在空栏位
+			!data.email ||
+			!data.password ||
+			// 检查电子邮箱是否符合规定
+			data.email.length === 0 ||
+			data.email.length > 50 ||
+			!/^((?!.*\.\.)[^.][a-zA-Z0-9._%+-]+[^.])@[^.]+(\.[^.]+)+$/.test(data.email) ||
+			// 检查密码是否符合规定
+			data.password.length < 5 ||
+			data.password.length > 50 ||
+			!/^[0-9a-zA-Z\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E]*$/.test(data.password)
+		) return res.status(403).json({ status: 'FAIL', message: '您似乎使用了违规的方式进行申请，请勿直接调用接口，并按照页面指引进行操作' });
+
+		// 对电子邮箱执行小写字母转换
+		data.email = data.email.toLowerCase();
+
+		// 查询该电子邮箱是否存在
+		let query = 'SELECT * FROM icedminilemon_user.user WHERE email = ?';
+		let [result] = await database.query(query, data.email);
+
+		if (
+			result.length == 0
+		) return res.status(403).json({ status: 'FAIL', message: '您提供的电子邮箱未与任何账号绑定' });
+
+		// 保存用户唯一识别码
+		const nickname = result[0].nickname;
+
+		// 检查该密码是否匹配
+		bcrypt.compare(data.password, result[0].password, async (error, isMatch) => {
+			if (error) {
+				console.error(error);
+				return res.status(500).json({ status: 'ERROR', message: '服务端发生错误，请联系开发者检查问题' });
+			}
+
+			if (!isMatch) {
+				return res.status(403).json({ status: 'FAIL', message: '您提供的电子邮箱与密码不匹配' });
+			}
+
+			// 检查该电子邮箱是否存在有效的验证码
+			query = 'SELECT * FROM icedminilemon_user.email_verification WHERE email = ? and \`usage\` = ?';
+			[result] = await database.query(query, [data.email, verificationCodeUsage]);
+
+			if (result.length == 0) {
+				// 如果电子邮箱验证码不存在，则先获取电子邮箱验证码的有效时限
+				query = 'SELECT value AS duration FROM icedminilemon_global.setting WHERE \`option\` = "verification_code_valid_duration"';
+				[result] = await database.query(query);
+				// 设定生成时间和过期时间
+				const create = new Date().valueOf();
+				const expire = Number(result[0].duration) * 1000 + create;
+
+				// 然后获取电子邮箱验证码限制申请持续时间
+				query = 'SELECT value AS duration FROM icedminilemon_global.setting WHERE \`option\` = "verification_code_resend_duration"';
+				[result] = await database.query(query);
+				// 设定限制申请持续时间
+				const sendable = create + Number(result[0].duration) * 1000;
+
+				// 再获取电子邮箱验证码的最大尝试机会次数
+				query = 'SELECT value AS chance FROM icedminilemon_global.setting WHERE \`option\` = "verification_code_chance"';
+				[result] = await database.query(query);
+				// 设定尝试机会次数
+				const chance = Number(result[0].chance);
+
+				// 生成新的电子邮箱验证码
+				const code = identifier.generateVerificationCode();
+				// 生成唯一识别码
+				const id = identifier.generateIMLIdentifier();
+				// 将电子邮箱验证码数据写入数据库
+				query = 'INSERT INTO icedminilemon_user.email_verification (id, email, \`usage\`, code, chance, create_timestamp, sendable_timestamp, expire_timestamp) VALUE (?, ?, ?, ?, ?, FROM_UNIXTIME(? / 1000), FROM_UNIXTIME(? / 1000), FROM_UNIXTIME(? / 1000))';
+				[result] = await database.query(query, [id, data.email, verificationCodeUsage, code, chance, create, sendable, expire]);
+
+				// 发送电子邮箱验证码至目标电子邮箱
+				mailbox.sendLoginVerificationCode(data.email, nickname, code);
+
+				return res.status(200).json({ status: 'SUCCESS', sendable: sendable, expire: expire });
+			} else {
+				// 如果电子邮箱验证码存在，则先获取已生成的电子邮箱验证码的剩余尝试机会次数与过期时间
+				query = 'SELECT code, chance, sendable_timestamp, expire_timestamp FROM icedminilemon_user.email_verification WHERE email = ? AND \`usage\` = ?';
+				[result] = await database.query(query, [data.email, verificationCodeUsage]);
+
+				const currentCode = result[0].code;
+				const currentChance = Number(result[0].chance);
+				const currentSendable = new Date(result[0].sendable_timestamp).valueOf();
+				const currentExpire = new Date(result[0].expire_timestamp).valueOf();
+				const now = new Date().valueOf();
+
+				// 检查电子邮箱验证码是否在限制申请时间内
+				if (now <= currentSendable && now < currentExpire) {
+					const duration = dateFormatter.convertDurationSToText(Math.trunc((Math.min(currentSendable, currentExpire) - now) / 1000));
+
+					return res.status(403).json({ status: 'FAIL', message: `该电子邮箱已经申请过获取电子邮箱验证码，需要等待${duration}后才可以再次申请`, sendable: currentSendable, expire: currentExpire });
+				}
+
+				// 检查电子邮箱验证码是否还有剩余的尝试机会或是否过期
+				if (currentChance > 0 && currentExpire > now) {
+					// 还有剩余的尝试机会且未过期
+					// 获取电子邮箱验证码限制申请持续时间
+					query = 'SELECT value AS duration FROM icedminilemon_global.setting WHERE \`option\` = "verification_code_resend_duration"';
+					[result] = await database.query(query);
+					// 设定电子邮箱验证码限制申请时间
+					const sendable = new Date().valueOf() + Number(result[0].duration) * 1000;
+
+					// 更新电子邮箱验证码限制申请时间
+					query = 'UPDATE icedminilemon_user.email_verification SET sendable_timestamp = FROM_UNIXTIME(? / 1000) WHERE email = ? AND \`usage\` = ?';
+					[result] = await database.query(query, [sendable, data.email, verificationCodeUsage]);
+
+					// 发送电子邮箱验证码至目标电子邮箱
+					mailbox.sendLoginVerificationCode(data.email, nickname, currentCode);
+
+					return res.status(200).json({ status: 'SUCCESS', sendable: sendable, expire: currentExpire });
+				} else {
+					// 没有剩余的尝试机会或已过期
+					// 获取电子邮箱验证码的有效时限
+					query = 'SELECT value AS duration FROM icedminilemon_global.setting WHERE \`option\` = "verification_code_valid_duration"';
+					[result] = await database.query(query);
+					// 设定生成时间和过期时间
+					const create = new Date().valueOf();
+					const expire = create + Number(result[0].duration) * 1000;
+
+					// 获取电子邮箱验证码限制申请持续时间
+					query = 'SELECT value AS duration FROM icedminilemon_global.setting WHERE \`option\` = "verification_code_resend_duration"';
+					[result] = await database.query(query);
+					// 设定限制申请持续时间
+					const sendable = create + Number(result[0].duration) * 1000;
+
+					// 然后获取电子邮箱验证码的最大尝试机会次数
+					query = 'SELECT value AS chance FROM icedminilemon_global.setting WHERE \`option\` = "verification_code_chance"';
+					[result] = await database.query(query);
+					// 设定尝试机会次数
+					const chance = Number(result[0].chance);
+
+					// 生成新的电子邮箱验证码
+					const code = identifier.generateVerificationCode();
+					// 将电子邮箱验证码数据写入数据库
+					query = 'UPDATE icedminilemon_user.email_verification SET code = ?, chance = ?, create_timestamp = FROM_UNIXTIME(? / 1000), sendable_timestamp = FROM_UNIXTIME(? / 1000), expire_timestamp = FROM_UNIXTIME(? / 1000) WHERE email = ? AND \`usage\` = ?';
+					[result] = await database.query(query, [code, chance, create, sendable, expire, data.email, verificationCodeUsage]);
+
+					// 发送电子邮箱验证码至目标电子邮箱
+					mailbox.sendLoginVerificationCode(data.email, nickname, code);
+
+					return res.status(200).json({ status: 'SUCCESS', sendable: sendable, expire: expire });
+				}
+			}
+		});
+	} catch (error) {
+		console.log(error.message);
+		return res.status(500).json({ status: 'ERROR', message: '服务端发生错误，请联系开发者检查问题' });
+	}
+}
