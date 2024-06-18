@@ -942,3 +942,39 @@ export async function checkEmailAddressExistence(req, res) {
 		return res.status(500).json({ status: 'ERROR', message: '服务端发生错误，请联系开发者检查问题' });
 	}
 }
+
+// 验证用户令牌与设备的有效性
+export async function checkUserTokenValidity(req, res) {
+	try {
+		// 从请求体的 body 属性中获取请求携带的数据
+		let data = req.body;
+		// 对数据进行解密
+		data = encryption.decrypt(data.encryptedData, data.encryptedSymKey);
+		// 将数据从字符串形式还原为对象形式
+		data = JSON.parse(data);
+
+		if (
+			// 检查是否提供了用户令牌与设备识别符
+			!data.token ||
+			!data.device
+		) return res.status(403).json({ status: 'FAIL', message: '您没有提供足够的数据进行请求' });
+
+		// 检查该用户令牌与设备识别符是否存在且正确
+		let query = 'SELECT user_id FROM icedminilemon_user.token WHERE id = ? AND device_id = ?';
+		let [result] = await database.query(query, [data.token, data.device]);
+
+		if (result.length === 0) {
+			return res.status(200).json({ status: 'SUCCESS', isValid: false });
+		}
+
+		const userId = result[0].user_id;
+
+		query = 'SELECT * FROM icedminilemon_user.user WHERE id = ?';
+		[result] = await database.query(query, [userId]);
+
+		return res.status(200).json({ status: 'SUCCESS', isValid: true, userData: result[0] });
+	} catch (error) {
+		console.log(error.message);
+		return res.status(500).json({ status: 'ERROR', message: '服务端发生错误，请联系开发者检查问题' });
+	}
+}
