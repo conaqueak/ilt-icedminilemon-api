@@ -910,3 +910,35 @@ export async function createResetVerificationCode(req, res) {
 		return res.status(500).json({ status: 'ERROR', message: '服务端发生错误，请联系开发者检查问题' });
 	}
 }
+
+// 请求检查电子邮箱是否已被绑定
+export async function checkEmailAddressExistence(req, res) {
+	try {
+		// 从请求体的 body 属性中获取请求携带的数据
+		let email = req.body.email;
+
+		if (
+			// 检查是否提供了电子邮箱
+			!email ||
+			email.length === 0 ||
+			email.length > 50 ||
+			!/^((?!.*\.\.)[^.][a-zA-Z0-9._%+-]+[^.])@[^.]+(\.[^.]+)+$/.test(email)
+		) return res.status(403).json({ status: 'FAIL', message: '您似乎使用了违规的方式进行请求，请勿直接调用接口，并按照页面指引进行操作' });
+
+		// 对电子邮箱执行小写字母转换
+		email = email.toLowerCase();
+
+		// 检查该电子邮箱是否已被绑定
+		let query = 'SELECT * FROM icedminilemon_user.user WHERE email = ?';
+		let [result] = await database.query(query, email);
+
+		if (result.length !== 0) {
+			return res.status(200).json({ status: 'SUCCESS', existence: true });
+		}
+
+		return res.status(200).json({ status: 'SUCCESS', existence: false });
+	} catch (error) {
+		console.log(error.message);
+		return res.status(500).json({ status: 'ERROR', message: '服务端发生错误，请联系开发者检查问题' });
+	}
+}

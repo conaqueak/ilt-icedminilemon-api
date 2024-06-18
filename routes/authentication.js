@@ -11,4 +11,6 @@ router.post('/create-register-ver-code', controller.createRegisterVerificationCo
 router.post('/create-login-ver-code', controller.createLoginVerificationCode);
 router.post('/create-reset-ver-code', controller.createResetVerificationCode);
 
+router.post('/check-email-exist', controller.checkEmailAddressExistence);
+
 export default router;
