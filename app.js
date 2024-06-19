@@ -63,9 +63,11 @@ app.use(limiter);
 // 路由
 import authenticationRouter from './routes/authentication.js';
 import generalRouter from './routes/general.js';
+import userRouter from './routes/user.js';
 
 app.use('/api/auth', authenticationRouter);
 app.use('/api/gen', generalRouter);
+app.use('/api/user', userRouter);
 
 app.post('/', (req, res) => {
 	res.send('This is default content from IML backend.');
