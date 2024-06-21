@@ -6,4 +6,6 @@ const router = express.Router();
 router.post('/get-device-list', controller.getDeviceList);
 router.post('/remove-device', controller.removeDevice);
 
+router.post('/get-token-list', controller.getTokenList);
+
 export default router;
