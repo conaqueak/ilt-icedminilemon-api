@@ -9,4 +9,6 @@ router.post('/remove-device', controller.removeDevice);
 router.post('/get-token-list', controller.getTokenList);
 router.post('/remove-token', controller.removeToken);
 
+router.post('/upload-avatar', controller.uploadAvatar);
+
 export default router;
