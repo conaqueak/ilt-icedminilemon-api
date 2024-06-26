@@ -11,4 +11,6 @@ router.post('/remove-token', controller.removeToken);
 
 router.post('/upload-avatar', controller.uploadAvatar);
 
+router.post('/create-user', controller.createUser);
+
 export default router;

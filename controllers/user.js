@@ -212,3 +212,45 @@ export async function uploadAvatar(req, res) {
 		return res.status(500).json({ status: 'ERROR', message: '服务端发生错误，请联系开发者检查问题' });
 	}
 };
+
+// 创建用户（需要权限）
+export async function createUser(req, res) {
+	try {
+		// 请求体需要包含：请求者用户令牌token、用户绑定的电子邮箱地址email、用户认证密码password、用户名称nickname、用户头像avatar、用户冻结状态froze、用户封禁状态ban
+		// 此接口暂时未实现鉴权。
+
+		// 从请求体的 body 属性中获取请求携带的数据
+		let data = req.body;
+		// 对数据进行解密
+		data = encryption.decrypt(data.encryptedData, data.encryptedSymKey);
+		// 将数据从字符串形式还原为对象形式
+		data = JSON.parse(data);
+
+		// 设定创建时间
+		const now = new Date().valueOf();
+
+		// 生成账号唯一识别码，将账号数据写入数据库
+		const accountId = identifier.generateIMLIdentifier();
+
+		// 使用 bcrypt 算法对密码进行哈希加盐处理
+		const password = await bcrypt.hash(data.password, 10);
+
+		let avatarBuffer;
+		if (data.avatar) {
+			// 如果提供了头像，则提取头像文件的base64数据并转换为Buffer
+			avatarBuffer = Buffer.from(data.avatar.replace(/^data:.+;base64,/, ''), 'base64');
+		} else {
+			// 如果没有提供头像，则读取默认头像
+			avatarBuffer = fs.readFileSync('default-avatar.png');
+		}
+
+		// 将用户数据插入至数据库中
+		let query = `INSERT INTO icedminilemon_user.user (id, email, password, nickname, avatar, froze, ban, register_timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, FROM_UNIXTIME(? / 1000))`;
+		await database.query(query, [accountId, data.email, password, data.nickname, avatarBuffer, data.froze, data.ban, now]);
+
+		return res.status(200).json({ status: 'SUCCESS' });
+	} catch (error) {
+		console.log(error);
+		return res.status(500).json({ status: 'ERROR', message: '服务端发生错误，请联系开发者检查问题' });
+	}
+};
