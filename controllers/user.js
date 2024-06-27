@@ -281,3 +281,29 @@ export async function getUserList(req, res) {
 		return res.status(500).json({ status: 'ERROR', message: '服务端发生错误，请联系开发者检查问题' });
 	}
 };
+
+// 删除指定用户（需要权限）
+export async function deleteUser(req, res) {
+	try {
+		// 请求体需要包含：请求者用户令牌token、目标用户标识符id
+		// 此接口暂时未实现鉴权。
+
+		// 从请求体的 body 属性中获取请求携带的数据
+		let data = req.body;
+		// 对数据进行解密
+		data = encryption.decrypt(data.encryptedData, data.encryptedSymKey);
+		// 将数据从字符串形式还原为对象形式
+		data = JSON.parse(data);
+
+		// 将用户数据从数据库中删除
+		let query = `DELETE FROM icedminilemon_user.user WHERE id = ?;
+		DELETE FROM icedminilemon_user.device WHERE user_id = ?;
+		DELETE FROM icedminilemon_user.token WHERE user_id = ?;`;
+		await database.query(query, Array(3).fill(data.id));
+
+		return res.status(200).json({ status: 'SUCCESS' });
+	} catch (error) {
+		console.log(error);
+		return res.status(500).json({ status: 'ERROR', message: '服务端发生错误，请联系开发者检查问题' });
+	}
+};

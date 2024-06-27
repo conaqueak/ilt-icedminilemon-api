@@ -13,5 +13,6 @@ router.post('/upload-avatar', controller.uploadAvatar);
 
 router.post('/create-user', controller.createUser);
 router.post('/get-user-list', controller.getUserList);
+router.post('/delete-user', controller.deleteUser);
 
 export default router;
