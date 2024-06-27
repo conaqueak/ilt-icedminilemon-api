@@ -254,3 +254,30 @@ export async function createUser(req, res) {
 		return res.status(500).json({ status: 'ERROR', message: '服务端发生错误，请联系开发者检查问题' });
 	}
 };
+
+// 获取用户列表（需要权限）
+export async function getUserList(req, res) {
+	try {
+		// 请求体需要包含：请求者用户令牌token
+		// 此接口暂时未实现鉴权。
+
+		// // 从请求体的 body 属性中获取请求携带的数据
+		// let data = req.body;
+		// // 对数据进行解密
+		// data = encryption.decrypt(data.encryptedData, data.encryptedSymKey);
+		// // 将数据从字符串形式还原为对象形式
+		// data = JSON.parse(data);
+
+		// 获取用户列表
+		let query = 'SELECT * FROM icedminilemon_user.user';
+		let [result] = await database.query(query);
+
+		// 对返回的数据进行加密
+		const encryptedData = encryption.encrypt(JSON.stringify({ status: 'SUCCESS', userList: result }));
+
+		return res.status(200).json(encryptedData);
+	} catch (error) {
+		console.log(error.message);
+		return res.status(500).json({ status: 'ERROR', message: '服务端发生错误，请联系开发者检查问题' });
+	}
+};
