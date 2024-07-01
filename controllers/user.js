@@ -307,3 +307,137 @@ export async function deleteUser(req, res) {
 		return res.status(500).json({ status: 'ERROR', message: '服务端发生错误，请联系开发者检查问题' });
 	}
 };
+
+// 更改指定用户的信息（需要权限）
+export async function updateUser(req, res) {
+	try {
+		// 请求体需要包含：请求者用户令牌token、目标用户标识符id、用户绑定的新电子邮箱地址email、用户的新认证密码password、用户的新名称nickname、用户的新头像avatar、用户的新冻结状态froze、用户的新封禁状态ban
+		// 此接口暂时未实现鉴权。
+
+		// 从请求体的 body 属性中获取请求携带的数据
+		let data = req.body;
+		// 对数据进行解密
+		data = encryption.decrypt(data.encryptedData, data.encryptedSymKey);
+		// 将数据从字符串形式还原为对象形式
+		data = JSON.parse(data);
+
+		if (
+			// 检查是否提供了目标用户标识符
+			!dataValidation(data.id)
+		) return res.status(403).json({ status: 'FAIL', message: '您需要提供执行更改操作的目标用户标识符。' });
+
+		if (
+			// 检查是否没有提供任何更改内容
+			!(
+				dataValidation(data.email) ||
+				dataValidation(data.password) ||
+				dataValidation(data.nickname) ||
+				dataValidation(data.avatar) ||
+				dataValidation(data.froze) ||
+				dataValidation(data.ban)
+			)
+		) return res.status(403).json({ status: 'FAIL', message: '您需要提供执行的更改操作。' });
+
+		// 逐个检查提供的更改内容是否符合格式要求
+		if (dataValidation(data.email)) {
+			if (
+				data.email.length > 50 ||
+				!/^((?!.*\.\.)[^.][a-zA-Z0-9._%+-]+[^.])@[^.]+(\.[^.]+)+$/.test(data.email)
+			) return res.status(403).json({ status: 'FAIL', message: '您所提供的电子邮箱地址不符合格式要求。' });
+		}
+
+		if (dataValidation(data.password)) {
+			if (
+				data.password.length < 5 ||
+				data.password.length > 50 ||
+				!/^[0-9a-zA-Z\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E]*$/.test(data.password)
+			) return res.status(403).json({ status: 'FAIL', message: '您所提供的认证密码不符合格式要求。' });
+		}
+
+		if (dataValidation(data.nickname)) {
+			if (
+				data.nickname.length < 1 ||
+				data.nickname.length > 30
+			) return res.status(403).json({ status: 'FAIL', message: '您所提供的名称不符合格式要求。' });
+		}
+
+		if (dataValidation(data.froze)) {
+			if (
+				typeof data.froze !== 'boolean'
+			) return res.status(403).json({ status: 'FAIL', message: '您所提供的冻结状态不符合格式要求。' });
+		}
+
+		if (dataValidation(data.ban)) {
+			if (
+				typeof data.ban !== 'boolean'
+			) return res.status(403).json({ status: 'FAIL', message: '您所提供的封禁状态不符合格式要求。' });
+		}
+
+		// 组合查询语句的列名
+		let queryColumn = [];
+		if (dataValidation(data.email)) {
+			queryColumn.push('email = ?');
+		}
+
+		if (dataValidation(data.password)) {
+			queryColumn.push('password = ?');
+		}
+
+		if (dataValidation(data.nickname)) {
+			queryColumn.push('nickname = ?');
+		}
+
+		if (dataValidation(data.avatar)) {
+			queryColumn.push('avatar = ?');
+		}
+
+		if (dataValidation(data.froze)) {
+			queryColumn.push('froze = ?');
+		}
+
+		if (dataValidation(data.ban)) {
+			queryColumn.push('ban = ?');
+		}
+		queryColumn = queryColumn.join(', ');
+
+		// 组合查询语句的值
+		let queryValue = [];
+		if (dataValidation(data.email)) {
+			queryValue.push(data.email);
+		}
+
+		if (dataValidation(data.password)) {
+			// 使用 bcrypt 算法对密码进行哈希加盐处理
+			const password = await bcrypt.hash(data.password, 10);
+			queryValue.push(password);
+		}
+
+		if (dataValidation(data.nickname)) {
+			queryValue.push(data.nickname);
+		}
+
+		if (dataValidation(data.avatar)) {
+			// 提取头像文件的base64数据并转换为Buffer
+			const avatarBuffer = Buffer.from(data.avatar.replace(/^data:.+;base64,/, ''), 'base64');
+			queryValue.push(avatarBuffer);
+		}
+
+		if (dataValidation(data.froze)) {
+			queryValue.push(data.froze);
+		}
+
+		if (dataValidation(data.ban)) {
+			queryValue.push(data.ban);
+		}
+		queryValue.push(data.id);
+
+		// 从数据库中修改用户数据
+		let query = `UPDATE icedminilemon_user.user SET ${queryColumn} WHERE id = ?`;
+		await database.query(query, queryValue);
+
+		return res.status(200).json({ status: 'SUCCESS' });
+	} catch (error) {
+		console.log(error);
+		return res.status(500).json({ status: 'ERROR', message: '服务端发生错误，请联系开发者检查问题' });
+	}
+};
